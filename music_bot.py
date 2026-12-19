@@ -1,5 +1,6 @@
 import asyncio
 import os
+import tempfile
 import threading
 import time
 from collections import OrderedDict
@@ -46,6 +47,28 @@ download_semaphore = asyncio.Semaphore(4)
 inflight_downloads: dict[str, asyncio.Task[tuple[str, str]]] = {}
 
 
+def get_ytdlp_cookie_file() -> str | None:
+    """Create a temporary Netscape cookie file from the environment."""
+    cookie_data = os.getenv("YT_DLP_COOKIES")
+    if not cookie_data:
+        return None
+
+    cookie_file = tempfile.NamedTemporaryFile(
+        mode="w",
+        encoding="utf-8",
+        newline="",
+        prefix="yt-dlp-cookies-",
+        suffix=".txt",
+        delete=False,
+    )
+    try:
+        cookie_file.write(cookie_data)
+    finally:
+        cookie_file.close()
+
+    return cookie_file.name
+
+
 def download_audio(query: str) -> tuple[str, str]:
     """YouTube'dan qo'shiqni tezkor formatda yuklab, mahalliy fayl qaytaradi."""
     cache_key = query.strip().casefold()
@@ -75,12 +98,19 @@ def download_audio(query: str) -> tuple[str, str]:
         "retries": 3,
         "http_chunk_size": 10 * 1024 * 1024,
     }
+    cookie_file = get_ytdlp_cookie_file()
+    if cookie_file:
+        ydl_opts["cookiefile"] = cookie_file
 
-    with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-        info = ydl.extract_info(query, download=True)
-        entry = info["entries"][0] if "entries" in info else info
-        title = entry.get("title", query)
-        file_path = ydl.prepare_filename(entry)
+    try:
+        with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+            info = ydl.extract_info(query, download=True)
+            entry = info["entries"][0] if "entries" in info else info
+            title = entry.get("title", query)
+            file_path = ydl.prepare_filename(entry)
+    finally:
+        if cookie_file:
+            os.remove(cookie_file)
 
     with media_cache_lock:
         media_cache[cache_key] = (time.monotonic(), file_path, title)
