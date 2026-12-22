@@ -1,4 +1,5 @@
 import asyncio
+import logging
 import os
 import tempfile
 import threading
@@ -9,6 +10,8 @@ import yt_dlp
 from aiogram import Bot, Dispatcher, types
 from aiogram.filters import CommandStart
 from aiogram.types import FSInputFile
+
+logger = logging.getLogger(__name__)
 
 
 def load_env_file(path: str = ".env") -> None:
@@ -69,6 +72,20 @@ def get_ytdlp_cookie_file() -> str | None:
     return cookie_file.name
 
 
+def get_nodejs_runtime() -> str | None:
+    """Return the Node.js executable bundled by nodejs-wheel-binaries."""
+    try:
+        from nodejs_wheel.executable import ROOT_DIR
+    except ImportError:
+        return None
+
+    node_path = os.path.join(
+        ROOT_DIR,
+        "node.exe" if os.name == "nt" else os.path.join("bin", "node"),
+    )
+    return node_path if os.path.isfile(node_path) else None
+
+
 def download_audio(query: str) -> tuple[str, str]:
     """YouTube'dan qo'shiqni tezkor formatda yuklab, mahalliy fayl qaytaradi."""
     cache_key = query.strip().casefold()
@@ -97,7 +114,12 @@ def download_audio(query: str) -> tuple[str, str]:
         "fragment_retries": 3,
         "retries": 3,
         "http_chunk_size": 10 * 1024 * 1024,
+        "remote_components": ["ejs:github"],
     }
+    node_path = get_nodejs_runtime()
+    if node_path:
+        ydl_opts["js_runtimes"] = {"node": {"path": node_path}}
+
     cookie_file = get_ytdlp_cookie_file()
     if cookie_file:
         ydl_opts["cookiefile"] = cookie_file
@@ -164,6 +186,7 @@ async def search_and_send_music(message: types.Message):
             title=title,
         )
     except Exception as e:
+        logger.exception("Qo'shiqni yuklab bo'lishda xatolik")
         await message.answer(f"Xatolik yuz berdi: {e}")
     finally:
         await wait_msg.delete()
