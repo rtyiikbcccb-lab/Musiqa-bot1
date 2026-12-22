@@ -8,6 +8,7 @@ from collections import OrderedDict
 
 import yt_dlp
 from aiogram import Bot, Dispatcher, types
+from aiogram.client.session.aiohttp import AiohttpSession
 from aiogram.filters import CommandStart
 from aiogram.types import FSInputFile
 
@@ -193,7 +194,14 @@ async def search_and_send_music(message: types.Message):
 
 
 async def main():
-    bot = Bot(token=TOKEN)
+    proxy = (
+        os.getenv("TELEGRAM_PROXY")
+        or os.getenv("https_proxy")
+        or os.getenv("HTTPS_PROXY")
+        or os.getenv("http_proxy")
+        or os.getenv("HTTP_PROXY")
+    )
+    bot = Bot(token=TOKEN, session=AiohttpSession(proxy=proxy))
     await dp.start_polling(bot)
 
 
